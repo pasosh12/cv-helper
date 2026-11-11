@@ -5,9 +5,20 @@ export type ChangelogEntry = {
 
 // Newest entry first. Bump CHANGELOG_VERSION whenever a new entry is added
 // so the "What's new" modal shows again for everyone.
-export const CHANGELOG_VERSION = "2026-10-30";
+export const CHANGELOG_VERSION = "2026-11-11";
 
 export const changelog: ChangelogEntry[] = [
+  {
+    date: "2026-11-11",
+    items: [
+      "Names are now checked against the spelling in each employee's work email (e.g. Uladzislau Kibisau) instead of the HRM name fields (Vladislav Kibisov). The old HRM spelling still finds the right person, but is flagged with the email spelling recommended.",
+      'A "Copy of" prefix in the file name is ignored when looking up the person, and the file is still recommended to be renamed to plain "Surname Name".',
+      'Short forms and other spellings of first names are recognized - e.g. "Vlad Kozodoi" is recognized as Kazadoi Uladzislau, and "Vlad K." in the CV is recommended as "Uladzislau K.".',
+      'The name in the CV is now flagged when the surname is reversed ("Kibisau U.") or abbreviated to more than two letters ("Uladzislau Kib.", "Uladzislau Kibisau") - the recommendation is first name + one letter.',
+      "When the file name already identifies the person, the CV name recommendation uses that person.",
+      'Namesakes (same first and last name, different people) show every possible age, e.g. "34 or 25 y.o.".',
+    ],
+  },
   {
     date: "2026-10-30",
     items: [
