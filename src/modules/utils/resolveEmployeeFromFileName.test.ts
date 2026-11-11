@@ -17,6 +17,12 @@ describe("resolveEmployeeFromFileName", () => {
     expect(resolveEmployeeFromFileName("Khairulina Polina.docx", employees)?.id).toBe(3793);
   });
 
+  it("ignores a 'Copy of' prefix", () => {
+    expect(resolveEmployeeFromFileName("Copy of Khairullina Palina.docx", employees)?.id).toBe(
+      3793,
+    );
+  });
+
   it("returns undefined for a completely unrelated file name", () => {
     expect(resolveEmployeeFromFileName("random_unrelated_name.docx", employees)).toBeUndefined();
   });

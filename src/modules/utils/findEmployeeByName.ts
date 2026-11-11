@@ -1,5 +1,6 @@
 import { Employee } from "@/modules/constants";
 import { normalizeString } from "@/modules/utils/normalizeString";
+import { getEmployeeNameVariants } from "./getEmployeeNameVariants";
 
 /**
  * Tries to match a free-form candidate name (as parsed from an uploaded CV)
@@ -16,15 +17,17 @@ export const findEmployeeByName = (
     return undefined;
   }
 
-  return employeesList.find((employee) => {
-    const direct = normalizeString(`${employee.firstName}${employee.lastName}`);
-    const reversed = normalizeString(`${employee.lastName}${employee.firstName}`);
+  return employeesList.find((employee) =>
+    getEmployeeNameVariants(employee).some((variant) => {
+      const direct = normalizeString(`${variant.firstName}${variant.lastName}`);
+      const reversed = normalizeString(`${variant.lastName}${variant.firstName}`);
 
-    return (
-      normalizedCandidate === direct ||
-      normalizedCandidate === reversed ||
-      normalizedCandidate.includes(direct) ||
-      normalizedCandidate.includes(reversed)
-    );
-  });
+      return (
+        normalizedCandidate === direct ||
+        normalizedCandidate === reversed ||
+        normalizedCandidate.includes(direct) ||
+        normalizedCandidate.includes(reversed)
+      );
+    }),
+  );
 };

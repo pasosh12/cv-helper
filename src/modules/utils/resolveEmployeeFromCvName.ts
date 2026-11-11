@@ -1,4 +1,7 @@
 import { Employee } from "@/modules/constants";
+import { areFirstNameAliases } from "./firstNameAliases";
+import { getEmployeeNameVariants } from "./getEmployeeNameVariants";
+import { getNamesakes } from "./getNamesakes";
 import { normalizeString } from "./normalizeString";
 
 /**
@@ -22,8 +25,15 @@ export const resolveEmployeeFromCvName = (
   const [firstToken, secondToken] = tokens;
   const normalizedFirstToken = normalizeString(firstToken);
 
-  const firstNameMatches = employeesList.filter(
-    (employee) => normalizeString(employee.firstName) === normalizedFirstToken,
+  // Both the email and the HRM-field spelling count here: this only decides
+  // whose data (e.g. age) to use, not what name to recommend.
+  // A short form ("Vlad") counts too.
+  const isSameFirstName = (firstName: string) =>
+    normalizeString(firstName) === normalizedFirstToken ||
+    areFirstNameAliases(firstName, normalizedFirstToken);
+
+  const firstNameMatches = employeesList.filter((employee) =>
+    getEmployeeNameVariants(employee).some((variant) => isSameFirstName(variant.firstName)),
   );
 
   if (firstNameMatches.length === 0) {
@@ -41,8 +51,23 @@ export const resolveEmployeeFromCvName = (
   }
 
   const narrowedMatches = firstNameMatches.filter((employee) =>
-    normalizeString(employee.lastName).startsWith(normalizedAbbreviation),
+    getEmployeeNameVariants(employee).some(
+      (variant) =>
+        isSameFirstName(variant.firstName) &&
+        normalizeString(variant.lastName).startsWith(normalizedAbbreviation),
+    ),
   );
 
-  return narrowedMatches.length === 1 ? narrowedMatches[0] : undefined;
+  if (narrowedMatches.length === 1) {
+    return narrowedMatches[0];
+  }
+
+  // Several matches that are all namesakes (e.g. two "Pavel Mikhailau") are
+  // still "the" person as far as the name goes - getNamesakes lists them all.
+  const [firstMatch] = narrowedMatches;
+  const isAllNamesakes =
+    narrowedMatches.length > 1 &&
+    getNamesakes(firstMatch, employeesList).length === narrowedMatches.length;
+
+  return isAllNamesakes ? firstMatch : undefined;
 };

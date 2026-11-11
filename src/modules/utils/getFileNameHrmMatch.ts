@@ -1,7 +1,16 @@
 import { Employee } from "@/modules/constants";
+import { areFirstNameAliases } from "./firstNameAliases";
+import { getEmployeeNameVariants } from "./getEmployeeNameVariants";
 import { levenshteinDistance } from "./levenshteinDistance";
 import { MAX_SUGGESTION_DISTANCE_RATIO } from "./nameMatchingConstants";
 import { normalizeString } from "./normalizeString";
+
+// "Copy of " / "Копия " that Google Drive prepends to copied files (possibly
+// several times). Not part of the name, so it's ignored when matching - but a
+// file name carrying it still isn't the clean "Surname Name" form.
+const COPY_PREFIX_REGEX = /^(?:\s*(?:copy\s+of|копия)\s+)+/i;
+
+const stripCopyPrefix = (fileName: string): string => fileName.replace(COPY_PREFIX_REGEX, "");
 
 export interface FileNameHrmMatch {
   /** The file name already starts with "Surname Name", as in the HRM export. */
@@ -18,6 +27,11 @@ export interface ClosestFileNameEmployee {
   isCorrectOrder: boolean;
   /** Whether the match is close enough to trust as the same person. */
   isCloseEnough: boolean;
+  /**
+   * The closest spelling wasn't the email one: the HRM-field spelling, or a
+   * short form / other transliteration of the first name ("Vlad").
+   */
+  isAlternativeSpelling: boolean;
 }
 
 /**
@@ -29,7 +43,7 @@ export const findClosestEmployeeByFileName = (
   fileName: string,
   employeesList: Employee[],
 ): ClosestFileNameEmployee | null => {
-  const baseName = fileName.replace(/\.[^.]+$/, "");
+  const baseName = stripCopyPrefix(fileName).replace(/\.[^.]+$/, "");
   const tokens = baseName.split(/[^a-zA-Zа-яА-ЯёЁ]+/).filter(Boolean);
 
   if (tokens.length < 2) {
@@ -43,42 +57,61 @@ export const findClosestEmployeeByFileName = (
 
   let closestEmployee: Employee | undefined;
   let closestIsCorrectOrder = false;
+  let closestIsAlternativeSpelling = false;
+  let closestNameLength = 0;
   let closestDistance = Infinity;
 
   employeesList.forEach((employee) => {
-    const normalizedFirstName = normalizeString(employee.firstName);
-    const normalizedLastName = normalizeString(employee.lastName);
+    getEmployeeNameVariants(employee).forEach((variant) => {
+      const normalizedFirstName = normalizeString(variant.firstName);
+      const normalizedLastName = normalizeString(variant.lastName);
 
-    // Tokens read as "Surname Name" (the expected order).
-    const distanceAsSurnameFirst =
-      levenshteinDistance(normalizedFirst, normalizedLastName) +
-      levenshteinDistance(normalizedSecond, normalizedFirstName);
+      // A short form or another transliteration of the first name ("Vlad"
+      // for "Uladzislau") counts as the same name.
+      const firstNameDistance = (token: string) =>
+        areFirstNameAliases(token, normalizedFirstName)
+          ? 0
+          : levenshteinDistance(token, normalizedFirstName);
 
-    // Tokens read as "Name Surname" (reversed).
-    const distanceAsNameFirst =
-      levenshteinDistance(normalizedFirst, normalizedFirstName) +
-      levenshteinDistance(normalizedSecond, normalizedLastName);
+      // Tokens read as "Surname Name" (the expected order).
+      const distanceAsSurnameFirst =
+        levenshteinDistance(normalizedFirst, normalizedLastName) +
+        firstNameDistance(normalizedSecond);
 
-    if (distanceAsSurnameFirst < closestDistance) {
-      closestDistance = distanceAsSurnameFirst;
-      closestEmployee = employee;
-      closestIsCorrectOrder = true;
-    }
+      // Tokens read as "Name Surname" (reversed).
+      const distanceAsNameFirst =
+        firstNameDistance(normalizedFirst) +
+        levenshteinDistance(normalizedSecond, normalizedLastName);
 
-    if (distanceAsNameFirst < closestDistance) {
-      closestDistance = distanceAsNameFirst;
-      closestEmployee = employee;
-      closestIsCorrectOrder = false;
-    }
+      const distance = Math.min(distanceAsSurnameFirst, distanceAsNameFirst);
+      const isCorrectOrder = distanceAsSurnameFirst <= distanceAsNameFirst;
+      const isAlternativeSpelling =
+        variant.isHrmSpelling ||
+        areFirstNameAliases(
+          isCorrectOrder ? normalizedSecond : normalizedFirst,
+          normalizedFirstName,
+        );
+
+      // On a tie the email spelling wins over an HRM-field one - including
+      // another employee's (e.g. an old HRM record left behind after a
+      // surname change, whose stale spelling is someone's current email).
+      const isBetterTie =
+        distance === closestDistance && closestIsAlternativeSpelling && !isAlternativeSpelling;
+
+      if (distance < closestDistance || isBetterTie) {
+        closestDistance = distance;
+        closestEmployee = employee;
+        closestIsCorrectOrder = isCorrectOrder;
+        closestIsAlternativeSpelling = isAlternativeSpelling;
+        closestNameLength = normalizedFirstName.length + normalizedLastName.length;
+      }
+    });
   });
 
   if (!closestEmployee) {
     return null;
   }
 
-  const closestNameLength =
-    normalizeString(closestEmployee.firstName).length +
-    normalizeString(closestEmployee.lastName).length;
   const maxLength = Math.max(tokensLength, closestNameLength);
 
   return {
@@ -86,6 +119,7 @@ export const findClosestEmployeeByFileName = (
     distance: closestDistance,
     isCorrectOrder: closestIsCorrectOrder,
     isCloseEnough: closestDistance / maxLength <= MAX_SUGGESTION_DISTANCE_RATIO,
+    isAlternativeSpelling: closestIsAlternativeSpelling,
   };
 };
 
@@ -97,7 +131,8 @@ export const findClosestEmployeeByFileName = (
  * Matching is distance-based rather than exact, so a typo in either the
  * surname or the name (or both, e.g. "Mikhevich Nikita" for the real
  * "Mihnevich Nikita") still surfaces the closest real employee instead of
- * silently giving up.
+ * silently giving up. A leading "Copy of " is ignored when matching, but the
+ * file is still flagged so it gets renamed to plain "Surname Name".
  */
 export const getFileNameHrmMatch = (
   fileName: string,
@@ -109,8 +144,16 @@ export const getFileNameHrmMatch = (
     return null;
   }
 
-  const { employee, distance, isCorrectOrder, isCloseEnough } = closest;
+  const { employee, distance, isCorrectOrder, isCloseEnough, isAlternativeSpelling } = closest;
+  // Always recommend the email spelling, even when the file name matched the
+  // HRM-field one or a short form of the first name.
   const recommendedFileName = `${employee.lastName} ${employee.firstName}`;
+
+  const hasCopyPrefix = COPY_PREFIX_REGEX.test(fileName);
+
+  if (distance === 0 && (isAlternativeSpelling || hasCopyPrefix)) {
+    return { isMatch: false, recommendedFileName };
+  }
 
   if (distance === 0) {
     return isCorrectOrder ? { isMatch: true } : { isMatch: false, recommendedFileName };

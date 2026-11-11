@@ -25,6 +25,7 @@ import { getHrmNameMatch } from "@/modules/utils/getHrmNameMatch";
 import { getFileNameHrmMatch } from "@/modules/utils/getFileNameHrmMatch";
 import { resolveEmployeeFromCvName } from "@/modules/utils/resolveEmployeeFromCvName";
 import { resolveEmployeeFromFileName } from "@/modules/utils/resolveEmployeeFromFileName";
+import { getNamesakes } from "@/modules/utils/getNamesakes";
 import { getMaxExperienceYears } from "@/modules/utils/getMaxExperienceYears";
 import { formatAbbreviatedName } from "@/modules/utils/formatAbbreviatedName";
 import { renameDriveFile } from "@/services/google-drive";
@@ -53,15 +54,27 @@ export const MainPage = observer(() => {
   const fileNameHrmMatch = useMemo(() => getFileNameHrmMatch(fileName, employees), [fileName]);
   // The file name ("Surname Name", both in full) identifies the person more
   // reliably than the CV's "Name S." line, so the CV name is only a fallback.
-  const resolvedCandidate = useMemo(
-    () =>
-      resolveEmployeeFromFileName(fileName, employees) ??
-      resolveEmployeeFromCvName(name, employees),
-    [fileName, name],
+  const fileNameEmployee = useMemo(
+    () => resolveEmployeeFromFileName(fileName, employees),
+    [fileName],
   );
-  const candidateAge = resolvedCandidate?.dateOfBirth
-    ? dayjs().diff(dayjs(resolvedCandidate.dateOfBirth), "year")
-    : undefined;
+  const resolvedCandidate = useMemo(
+    () => fileNameEmployee ?? resolveEmployeeFromCvName(name, employees),
+    [fileNameEmployee, name],
+  );
+  // Namesakes (same first and last name, different people) can't be told
+  // apart by name, so every one of their ages is shown, oldest first.
+  const candidateAges = useMemo(() => {
+    if (!resolvedCandidate) {
+      return [];
+    }
+
+    const ages = getNamesakes(resolvedCandidate, employees)
+      .filter((employee) => employee.dateOfBirth)
+      .map((employee) => dayjs().diff(dayjs(employee.dateOfBirth), "year"));
+
+    return [...new Set(ages)].sort((a, b) => b - a);
+  }, [resolvedCandidate]);
 
   // The highest experience (in years) across the professional skills table -
   // HTML/JavaScript/TypeScript usually come out on top - appended to the
@@ -79,8 +92,15 @@ export const MainPage = observer(() => {
 
   // CVs always show "First name + abbreviated surname" (e.g. "Uladzislau B."),
   // so the recommendation mirrors that format instead of a full last name.
-  const recommendedCvName = hrmNameMatch?.recommendedEmployee
-    ? formatAbbreviatedName(hrmNameMatch.recommendedEmployee)
+  // When the file name already pins down the person, that's who the CV name
+  // should be - e.g. "Vlad K." in "Kazadoi Uladzislau", where the CV name
+  // alone fits several Uladzislau K.
+  const recommendedCvEmployee =
+    hrmNameMatch && !hrmNameMatch.isMatch
+      ? fileNameEmployee ?? hrmNameMatch.recommendedEmployee
+      : undefined;
+  const recommendedCvName = recommendedCvEmployee
+    ? formatAbbreviatedName(recommendedCvEmployee)
     : undefined;
 
   const canApplyRecommended = Boolean(recommendedFileName || recommendedCvName);
@@ -209,10 +229,11 @@ export const MainPage = observer(() => {
                   (Recommended: {recommendedFileName})
                 </span>
               )}
-              {candidateAge !== undefined && (
+              {candidateAges.length > 0 && (
                 <span style={{ color: "#8c8c8c", fontWeight: 400, fontSize: "13px" }}>
                   {" "}
-                  ({candidateAge} y.o. Recommended {candidateAge - 18} years)
+                  ({candidateAges.join(" or ")} y.o. Recommended{" "}
+                  {candidateAges.map((age) => age - 18).join(" or ")} years)
                 </span>
               )}
             </Title>
