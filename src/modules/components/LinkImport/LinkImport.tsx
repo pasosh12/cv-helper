@@ -1,6 +1,8 @@
 import { useStore } from "@/hooks";
 import { calculateDateRange } from "@/modules/utils/calculateDateRange";
 import { fetchDocument } from "@/services/google-drive";
+import { getCvSyncStatus } from "@/services/google-docs";
+import { getBroadTable } from "@/store/helpers";
 import mammoth from "mammoth";
 import { observer } from "mobx-react-lite";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -10,6 +12,13 @@ import { Text } from "@/ui-kit/Typography";
 import { Block } from "@/pages/MainPage/styles.ts";
 
 const POLLING_INTERVAL = 5000;
+// Re-importing rebuilds the table/summary project by project - wait for it
+// to settle before asking the doc whether it's behind.
+const SYNC_CHECK_DELAY = 800;
+// How often, while auto-sync is on, the knowledge table and the release
+// dates sheet are re-read - so a tool added/removed/re-dated there shows up
+// without a reload. (Google itself serves a published sheet up to ~5 min stale.)
+const SHEETS_REFRESH_INTERVAL = 60_000;
 
 const hashContent = (content: string): string => {
   let hash = 0;
@@ -30,6 +39,12 @@ export const LinkImport = observer(() => {
       setSourceDoc,
       importResetSignal,
       fileName,
+      table,
+      summary,
+      sourceDocId,
+      isNativeGoogleDoc,
+      setCvSyncStatus,
+      fetchTableData,
     },
     auth,
   } = useStore();
@@ -269,6 +284,54 @@ export const LinkImport = observer(() => {
 
     return () => clearInterval(intervalId);
   }, [autoSync, auth, docId, processHtmlContent, setFileName, setSourceDoc]);
+
+  useEffect(() => {
+    if (!autoSync) return;
+
+    const intervalId = setInterval(() => {
+      fetchTableData().catch(() => {
+        // Silent, same as the auto-sync itself
+      });
+    }, SHEETS_REFRESH_INTERVAL);
+
+    return () => clearInterval(intervalId);
+  }, [autoSync, fetchTableData]);
+
+  // While auto-sync is on, keep checking whether "Update table" / "Update
+  // Summary" would change the doc - after every re-import (the doc changed)
+  // and whenever the app's own table/summary change.
+  const syncCheckId = useRef(0);
+  useEffect(() => {
+    const checkId = ++syncCheckId.current;
+    if (!autoSync) {
+      setCvSyncStatus(null);
+      return;
+    }
+    // A re-import briefly clears the source doc - keep the last status
+    // instead of blinking the indicator off and on.
+    if (!sourceDocId || !isNativeGoogleDoc) return;
+
+    const timeoutId = setTimeout(async () => {
+      try {
+        const accessToken = await auth.getGoogleAccessToken();
+        if (!accessToken) return;
+
+        const status = await getCvSyncStatus(
+          sourceDocId,
+          accessToken,
+          [table, getBroadTable(table)],
+          summary,
+        );
+        if (checkId === syncCheckId.current) {
+          setCvSyncStatus(status);
+        }
+      } catch {
+        // Silent, same as the auto-sync itself
+      }
+    }, SYNC_CHECK_DELAY);
+
+    return () => clearTimeout(timeoutId);
+  }, [autoSync, auth, isNativeGoogleDoc, setCvSyncStatus, sourceDocId, summary, table]);
 
   return (
     <Block gap={10} align="center" wrap="wrap">

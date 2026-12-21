@@ -340,6 +340,41 @@ const buildCellUpdateRequests = (table: DocsTable, rowTexts: string[][]): object
 
 export type TableUpdateResult = DriveWriteResult | "not-found";
 
+/** What each data row of the doc's skills table should say: section, names, years, last used. */
+const getTableRowTexts = (table: ITechnologiesTableData): string[][] =>
+  Object.entries(table).map(([sectionName, technologies]) => [
+    capitalize(sectionName),
+    technologies.map((technology) => technology.name).join("\n"),
+    technologies.map((technology) => String(convertMonthsToYears(technology.range))).join("\n"),
+    technologies.map((technology) => technology.lastUsed).join("\n"),
+  ]);
+
+const getCellText = (cell: DocsTableCell): string =>
+  cell.content
+    .map((element) => (element.paragraph ? getParagraphText(element.paragraph) : ""))
+    .join("")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join("\n");
+
+/** True when the doc's skills table already says exactly what `table` would write into it. */
+const isTableUpToDate = (docTable: DocsTable, table: ITechnologiesTableData): boolean => {
+  const expectedRows = getTableRowTexts(table);
+  const dataRows = docTable.tableRows.slice(HEADER_ROW_COUNT);
+
+  return (
+    dataRows.length === expectedRows.length &&
+    dataRows.every((row, rowIndex) =>
+      expectedRows[rowIndex].every(
+        (text, colIndex) =>
+          getCellText(row.tableCells[colIndex] ?? { startIndex: 0, endIndex: 0, content: [] }) ===
+          text,
+      ),
+    )
+  );
+};
+
 /**
  * Updates the professional-skills table already in a native Google Doc to
  * match the one currently shown in the app (section, technologies, years,
@@ -379,14 +414,11 @@ export async function updateTechnologiesTableInGoogleDoc(
   const resizedTable = findTableNear(resizedDoc.document.body.content, targetTable.startIndex);
   if (!resizedTable?.table) return "error";
 
-  const rowTexts = sections.map(([sectionName, technologies]) => [
-    capitalize(sectionName),
-    technologies.map((technology) => technology.name).join("\n"),
-    technologies.map((technology) => String(convertMonthsToYears(technology.range))).join("\n"),
-    technologies.map((technology) => technology.lastUsed).join("\n"),
-  ]);
-
-  return batchUpdate(docId, accessToken, buildCellUpdateRequests(resizedTable.table, rowTexts));
+  return batchUpdate(
+    docId,
+    accessToken,
+    buildCellUpdateRequests(resizedTable.table, getTableRowTexts(table)),
+  );
 }
 
 /**
@@ -591,20 +623,29 @@ export async function updateSummaryInGoogleDoc(
   accessToken: string,
   summary: ISummaryField,
 ): Promise<SummaryUpdateOutcome> {
+  const doc = await getGoogleDocument(docId, accessToken);
+  if (!doc.ok) return { result: doc.result, rewritten: false, sections: [] };
+
+  const plan = planSummaryUpdate(doc.document, summary);
+  if (!plan.requests) return plan.outcome;
+
+  const result = await batchUpdate(docId, accessToken, plan.requests);
+  return { ...plan.outcome, result };
+}
+
+type SummaryUpdatePlan = { outcome: SummaryUpdateOutcome; requests?: object[] };
+
+/** Works out what updateSummaryInGoogleDoc would change, without writing anything. */
+const planSummaryUpdate = (document: DocsDocument, summary: ISummaryField): SummaryUpdatePlan => {
   const sections = Object.entries(summary)
     .filter(([, values]) => values.length > 0)
     .map(([heading, values]) => ({ heading, content: `${values.join(", ")}.` }));
-  const notChanged = (result: TableUpdateResult): SummaryUpdateOutcome => ({
-    result,
-    rewritten: false,
-    sections: [],
+  const notChanged = (result: TableUpdateResult): SummaryUpdatePlan => ({
+    outcome: { result, rewritten: false, sections: [] },
   });
   if (sections.length === 0) return notChanged("not-found");
 
-  const doc = await getGoogleDocument(docId, accessToken);
-  if (!doc.ok) return notChanged(doc.result);
-
-  const body = doc.document.body.content;
+  const body = document.body.content;
   const { scoped: flat, boundaryIndex } = beforeProjectsBoundary(flattenContent(body));
   const sectionNames = new Set(sections.map(({ heading }) => normalizeString(heading)));
   const textOf = (element: DocsStructuralElement) => getParagraphText(element.paragraph!);
@@ -740,6 +781,43 @@ export async function updateSummaryInGoogleDoc(
     offset += line.length + 1;
   });
 
-  const result = await batchUpdate(docId, accessToken, requests);
-  return { result, rewritten: true, sections: sectionOutcomes };
+  return { outcome: { result: "ok", rewritten: true, sections: sectionOutcomes }, requests };
+};
+
+export type CvSyncPart = "up-to-date" | "outdated" | "unknown";
+
+export interface CvSyncStatus {
+  table: CvSyncPart;
+  summary: CvSyncPart;
+}
+
+/**
+ * Read-only check of whether "Update table" / "Update Summary" would change
+ * anything in the doc right now. The table counts as up to date if it
+ * matches any of `tables` (e.g. the Default or the Hays grouping).
+ * "unknown" = couldn't tell (no such section, no access, request failed).
+ */
+export async function getCvSyncStatus(
+  docId: string,
+  accessToken: string,
+  tables: ITechnologiesTableData[],
+  summary: ISummaryField,
+): Promise<CvSyncStatus> {
+  const doc = await getGoogleDocument(docId, accessToken);
+  if (!doc.ok) return { table: "unknown", summary: "unknown" };
+
+  const targetTable = findTargetTable(doc.document.body.content)?.table;
+  const nonEmptyTables = tables.filter((table) => Object.keys(table).length > 0);
+  const table: CvSyncPart =
+    !targetTable || nonEmptyTables.length === 0
+      ? "unknown"
+      : nonEmptyTables.some((candidate) => isTableUpToDate(targetTable, candidate))
+        ? "up-to-date"
+        : "outdated";
+
+  const { outcome } = planSummaryUpdate(doc.document, summary);
+  const summaryStatus: CvSyncPart =
+    outcome.result !== "ok" ? "unknown" : outcome.rewritten ? "outdated" : "up-to-date";
+
+  return { table, summary: summaryStatus };
 }

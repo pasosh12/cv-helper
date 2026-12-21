@@ -2,6 +2,7 @@ import { makeAutoObservable, runInAction } from "mobx";
 import {
   IProjectsStore,
   ITechnologiesTableData,
+  ITechnology,
   IProject,
   ITechnologiesMap,
   ISummaryField,
@@ -10,9 +11,17 @@ import {
 import { getCurrentMonth } from "@/modules/utils/getCurrentMonth";
 import { normalizeDates } from "@/modules/utils/normalizeDates";
 import { getSummary, getTableOfTechnologies, getTechnologiesMap } from "./helpers";
+import { CvSyncStatus } from "@/services/google-docs";
+import { parseReleaseDatesCsv } from "@/modules/utils/parseReleaseDatesCsv";
+import { setReleaseDates } from "@/modules/utils/releaseDateLimit";
 import { splitStringByCommaWithoutCommasInBraces } from "@/modules/components/DocumentInput/utils/helpers/splitStringByCommaWithoutCommasInBraces";
 
 const currentMonth = getCurrentMonth();
+
+// Public "Release dates" sheet (Publish to web > CSV) - anyone can add a tool
+// and its date there. VITE_RELEASE_DATES_SHEET_CSV can point elsewhere.
+const RELEASE_DATES_SHEET_CSV =
+  "https://docs.google.com/spreadsheets/d/e/2PACX-1vSyOiFuluny48wsrkkUSyYhEDpAoP_Jm9Zwj-VbA1lU19J1dGlwbbiP-t_s9XJGeQ/pub?gid=1024724385&single=true&output=csv";
 
 export class ProjectsStore implements IProjectsStore {
   nextId: number = 1;
@@ -35,10 +44,14 @@ export class ProjectsStore implements IProjectsStore {
   hasCollisions: boolean = false;
   duplicatedValues: string[] = [];
   notFoundTechnologies: string[] = [];
+  /** Tools missing from the knowledge table but listed in projects that ended before their release. */
+  notFoundReleaseMismatches: ITechnology[] = [];
   tableLink: string = "";
   fileName: string = "";
   sourceDocId: string | null = null;
   isNativeGoogleDoc: boolean = false;
+  /** Whether the linked doc's table/summary lag behind the app - only checked while auto-sync is on. */
+  cvSyncStatus: CvSyncStatus | null = null;
   name = "";
   roles = "";
   education: string = "";
@@ -48,6 +61,32 @@ export class ProjectsStore implements IProjectsStore {
     makeAutoObservable(this);
     this.fetchTableData();
   }
+
+  /**
+   * Loads the public "Release dates" sheet (published as CSV) and recomputes
+   * the table with it - the sheet fully replaces the bundled dates. If it
+   * fails, the dates in use stay as they are.
+   */
+  fetchReleaseDates = async () => {
+    const url = import.meta.env.VITE_RELEASE_DATES_SHEET_CSV || RELEASE_DATES_SHEET_CSV;
+
+    try {
+      // Cache-buster, so a just-edited sheet isn't served from the browser cache.
+      const separator = url.includes("?") ? "&" : "?";
+      const response = await fetch(`${url}${separator}_=${Date.now()}`, { cache: "no-store" });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const dates = parseReleaseDatesCsv(await response.text());
+      // An empty result means the sheet came back broken, not that it's empty.
+      if (Object.keys(dates).length === 0) throw new Error("No dated tools in the sheet");
+
+      runInAction(() => {
+        setReleaseDates(dates);
+        this.updateTable();
+      });
+    } catch (error) {
+      console.error("Failed to fetch release dates, using the bundled ones:", error);
+    }
+  };
 
   private updateProjects = () => {
     this.projects = normalizeDates(this.projects);
@@ -64,12 +103,13 @@ export class ProjectsStore implements IProjectsStore {
   };
 
   private updateTable = () => {
-    const { table, notFoundTechnologies } = getTableOfTechnologies(
+    const { table, notFoundTechnologies, notFoundReleaseMismatches } = getTableOfTechnologies(
       this.projects,
       this.technologiesMap,
     );
     this.table = table;
     this.notFoundTechnologies = notFoundTechnologies;
+    this.notFoundReleaseMismatches = notFoundReleaseMismatches;
   };
 
   private updateProjectsSummaryAndTable = () => {
@@ -96,6 +136,7 @@ export class ProjectsStore implements IProjectsStore {
       this.projects = [];
       this.table = {};
       this.notFoundTechnologies = [];
+      this.notFoundReleaseMismatches = [];
       this.nextId = 0;
       this.summary = {};
       this.fileName = "";
@@ -114,6 +155,12 @@ export class ProjectsStore implements IProjectsStore {
   setFileName = (name: string) => {
     runInAction(() => {
       this.fileName = name;
+    });
+  };
+
+  setCvSyncStatus = (status: CvSyncStatus | null) => {
+    runInAction(() => {
+      this.cvSyncStatus = status;
     });
   };
 
@@ -195,7 +242,9 @@ export class ProjectsStore implements IProjectsStore {
     const url = tableLink || import.meta.env.VITE_GOOGLE_SHEET_DEPLOY || "";
 
     try {
-      const response = await fetch(url);
+      // The release dates don't depend on the knowledge table - load them
+      // alongside it, even if it fails.
+      const [response] = await Promise.all([fetch(url), this.fetchReleaseDates()]);
       if (!response.ok) {
         throw new Error("Network response was not ok");
       }

@@ -25,6 +25,18 @@ export interface ITechnology {
   name: string;
   range: number;
   lastUsed: string;
+  /** Full "YYYY-MM" of the newest project that used it (lastUsed is just the year). */
+  lastUsedDate?: string;
+  /** First public release, "YYYY-MM", when known. */
+  releaseDate?: string;
+  /** Months of the projects using it that fall on or after its release. */
+  monthsAfterRelease?: number;
+  /** Projects that ended before the tool was even released, e.g. "Foo (2018-01 - 2019-03)". */
+  projectsBeforeRelease?: string[];
+  /** AI tool whose range was cut down to the time since its release. */
+  cappedByRelease?: boolean;
+  /** Used before its release, or (non-AI) more years than it has existed - highlighted in the app only. */
+  exceedsRelease?: boolean;
 }
 
 export interface ITechnologiesTableData {

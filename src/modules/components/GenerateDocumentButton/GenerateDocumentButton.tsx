@@ -37,10 +37,8 @@ export const GenerateDocumentButton = observer(() => {
         getNames: (scope: { technologies: ITechnology[] }) =>
           generateStringWithLinebreaks<ITechnology>(scope.technologies, "name"),
         getRanges: (scope: { technologies: ITechnology[] }) =>
-          generateStringWithLinebreaks<ITechnology>(
-            scope.technologies,
-            "range",
-            convertMonthsToYears,
+          generateStringWithLinebreaks<ITechnology>(scope.technologies, "range", (range) =>
+            convertMonthsToYears(Number(range)),
           ),
         getLastUsed: (scope: { technologies: ITechnology[] }) =>
           generateStringWithLinebreaks<ITechnology>(scope.technologies, "lastUsed"),

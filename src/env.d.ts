@@ -1,6 +1,8 @@
 interface ImportMetaEnv {
   VITE_GOOGLE_SHEET_DEPLOY: string;
   VITE_TABLE_LINK: string;
+  /** Overrides the built-in public "Release dates" sheet CSV URL. Optional. */
+  VITE_RELEASE_DATES_SHEET_CSV?: string;
   VITE_FIREBASE_API_KEY: string;
   VITE_FIREBASE_AUTH_DOMAIN: string;
   VITE_FIREBASE_PROJECT_ID: string;

@@ -6,6 +6,7 @@ import { FC, useCallback, useMemo, useRef, useState } from "react";
 import { ISummaryField } from "@/types/storeTypes";
 import { Button } from "@/ui-kit/Button";
 import { SummarySectionOutcome, updateSummaryInGoogleDoc } from "@/services/google-docs";
+import { OutdatedIndicator } from "@/components/OutdatedIndicator";
 
 const { Title, Paragraph } = Typography;
 
@@ -80,6 +81,8 @@ export const SummarizingField = observer(() => {
       fileName,
       sourceDocId,
       isNativeGoogleDoc,
+      cvSyncStatus,
+      setCvSyncStatus,
     },
     auth,
   } = useStore();
@@ -147,6 +150,7 @@ export const SummarizingField = observer(() => {
       );
 
       if (result === "ok") {
+        if (cvSyncStatus) setCvSyncStatus({ ...cvSyncStatus, summary: "up-to-date" });
         if (!rewritten) {
           message.info("Summary is already up to date - nothing to change.");
           return;
@@ -189,13 +193,14 @@ export const SummarizingField = observer(() => {
   return (
     <Flex vertical gap="small" align="stretch" style={{ flex: "1 1 280px", minWidth: 0 }}>
       {isCvImported && (
-        <Flex gap="small" wrap="wrap">
+        <Flex gap="small" wrap="wrap" align="center">
           <Button onClick={handleCopy}>Copy Summary</Button>
           {sourceDocId && isNativeGoogleDoc && (
             <Button onClick={handleUpdateSummary} loading={isUpdatingSummary}>
               Update Summary
             </Button>
           )}
+          {cvSyncStatus?.summary === "outdated" && <OutdatedIndicator action="Update Summary" />}
         </Flex>
       )}
       {hasCollisions && (

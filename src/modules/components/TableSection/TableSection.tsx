@@ -1,17 +1,26 @@
 import { observer } from "mobx-react-lite";
 import { useMemo, useRef, useState } from "react";
-import { message, Segmented } from "antd";
+import { Alert, message, Segmented } from "antd";
 import { Table } from "@/components/Table";
 import { useStore } from "@/hooks";
 import { Button, Flex, Title } from "@/ui-kit";
 import { getBroadTable } from "@/store/helpers";
 import { updateTechnologiesTableInGoogleDoc } from "@/services/google-docs";
+import { OutdatedIndicator } from "@/components/OutdatedIndicator";
 
 type TableGrouping = "default" | "hays";
 
 export const TableSection = observer(() => {
   const {
-    projects: { table, fileName, sourceDocId, isNativeGoogleDoc },
+    projects: {
+      table,
+      notFoundReleaseMismatches,
+      fileName,
+      sourceDocId,
+      isNativeGoogleDoc,
+      cvSyncStatus,
+      setCvSyncStatus,
+    },
     auth,
   } = useStore();
   const isCvImported = Boolean(fileName);
@@ -24,14 +33,28 @@ export const TableSection = observer(() => {
     [grouping, table],
   );
 
+  // Technologies listed earlier than their release - summed up above the
+  // table so nobody has to scroll through it looking for the red ones.
+  const releaseMismatches = useMemo(
+    () => [
+      ...Object.values(displayedTable)
+        .flat()
+        .filter((technology) => technology.exceedsRelease),
+      ...notFoundReleaseMismatches,
+    ],
+    [displayedTable, notFoundReleaseMismatches],
+  );
+
   const handleCopy = () => {
     if (tableRef.current) {
+      tableRef.current.setAttribute("data-copying", "");
       const range = document.createRange();
       range.selectNode(tableRef.current);
       window.getSelection()?.removeAllRanges();
       window.getSelection()?.addRange(range);
       document.execCommand("copy");
       window.getSelection()?.removeAllRanges();
+      tableRef.current.removeAttribute("data-copying");
       message.success("Table copied!");
     }
   };
@@ -55,6 +78,7 @@ export const TableSection = observer(() => {
 
       if (result === "ok") {
         message.success("Table updated in the CV.");
+        if (cvSyncStatus) setCvSyncStatus({ ...cvSyncStatus, table: "up-to-date" });
       } else if (result === "not-found") {
         message.error("Couldn't find a table in this document to update.");
       } else if (result === "forbidden") {
@@ -91,9 +115,22 @@ export const TableSection = observer(() => {
                 Update table
               </Button>
             )}
+            {cvSyncStatus?.table === "outdated" && <OutdatedIndicator action="Update table" />}
           </Flex>
         )}
       </Flex>
+      {releaseMismatches.length > 0 && (
+        <Alert
+          type="error"
+          showIcon
+          message={`${releaseMismatches.length} release-date mismatch${
+            releaseMismatches.length === 1 ? "" : "es"
+          }`}
+          description={releaseMismatches
+            .map(({ name, releaseDate }) => `${name} (released ${releaseDate})`)
+            .join(", ")}
+        />
+      )}
       <Table technologies={displayedTable} ref={tableRef} />
     </Flex>
   );
