@@ -1,9 +1,9 @@
-export const TableLink = () => {
-  const tableLink = import.meta.env.VITE_TABLE_LINK ?? "";
+// The public "Release dates" sheet - anyone can add a tool and its release date.
+const RELEASE_DATES_SHEET_LINK =
+  "https://docs.google.com/spreadsheets/d/1_I3kSTMS7oSU60og5B95Ijz0NugyLnWg/edit?usp=sharing";
 
-  return (
-    <a href={tableLink} target="_blank">
-      Table
-    </a>
-  );
-};
+export const TableLink = () => (
+  <a href={RELEASE_DATES_SHEET_LINK} target="_blank" rel="noreferrer">
+    Table
+  </a>
+);
