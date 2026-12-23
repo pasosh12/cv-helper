@@ -15,10 +15,9 @@ const POLLING_INTERVAL = 5000;
 // Re-importing rebuilds the table/summary project by project - wait for it
 // to settle before asking the doc whether it's behind.
 const SYNC_CHECK_DELAY = 800;
-// How often, while auto-sync is on, the knowledge table and the release
-// dates sheet are re-read - so a tool added/removed/re-dated there shows up
-// without a reload. (Google itself serves a published sheet up to ~5 min stale.)
-const SHEETS_REFRESH_INTERVAL = 60_000;
+// How often, while auto-sync is on, the technologies sheet is re-read -
+// so a tool added/removed/re-dated there shows up without a reload. (Google itself serves a published sheet up to ~5 min stale.)
+const SHEET_REFRESH_INTERVAL = 60_000;
 
 const hashContent = (content: string): string => {
   let hash = 0;
@@ -292,7 +291,7 @@ export const LinkImport = observer(() => {
       fetchTableData().catch(() => {
         // Silent, same as the auto-sync itself
       });
-    }, SHEETS_REFRESH_INTERVAL);
+    }, SHEET_REFRESH_INTERVAL);
 
     return () => clearInterval(intervalId);
   }, [autoSync, fetchTableData]);

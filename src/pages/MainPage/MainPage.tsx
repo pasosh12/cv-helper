@@ -285,7 +285,6 @@ export const MainPage = observer(() => {
         <ButtonGroup>
           {/* <GenerateDocumentButton /> */}
           {/* <GenerateBrightboxFormatDocumentButton /> */}
-          {/* <ConnectDatabaseButton /> */}
           <RefetchDataButton />
           <BirthdaysModal />
           <TableLink />

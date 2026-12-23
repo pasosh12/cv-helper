@@ -1,7 +1,17 @@
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { IProject, ITechnologiesMap } from "@/types/storeTypes";
 import { SectionsNames } from "@/enums/sectionsNames";
+import { setReleaseDates } from "@/modules/utils/releaseDateLimit";
 import { getTableOfTechnologies } from "./getTableOfTechnologies";
+
+beforeAll(() => {
+  setReleaseDates({
+    Claude: "2023-03",
+    "Claude Code": "2025-02",
+    React: "2013-05",
+    "Redux Toolkit": "2019-10",
+  });
+});
 
 const project = (name: string, firstDate: string, lastDate: string, technologies: string[]) =>
   ({
@@ -85,7 +95,7 @@ describe("Claude Code (2025-02) on a 2024-01 - 2026-01 project", () => {
   });
 });
 
-describe("tools missing from the knowledge table", () => {
+describe("tools missing from the technologies sheet", () => {
   it("are still checked against their release date", () => {
     const { table, notFoundTechnologies, notFoundReleaseMismatches } = getTableOfTechnologies(
       withRanges([project("Old", "2018-01", "2019-01", ["Claude Code"])]),
@@ -118,35 +128,5 @@ describe("Redux Toolkit on 09.2017 - 05.2018", () => {
       { reduxtoolkit: { name: SectionsNames.StateManagementLibraries, orderWeight: 0 } },
     );
     expect(Object.values(table).flat()[0].exceedsRelease).toBe(false);
-  });
-});
-
-describe("every tool in releaseDates.json", () => {
-  it("is highlighted when its only project ended before its release", async () => {
-    const { default: releaseDates } = await import(
-      "@/modules/constants/releaseDates/releaseDates.json"
-    );
-    const notHighlighted: string[] = [];
-
-    Object.entries(releaseDates as Record<string, string | null>).forEach(([name, release]) => {
-      if (!release) return;
-      const [y, m] = release.split("-").map(Number);
-      const before = (months: number) => {
-        const d = new Date(y, m - 1 - months, 1);
-        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-      };
-      const key = name
-        .replace(/\([^()]*\)/g, "")
-        .toLowerCase()
-        .replace(/[^a-z0-9]/g, "");
-      const { table } = getTableOfTechnologies(
-        withRanges([project("Old", before(13), before(1), [name])]),
-        { [key]: { name: SectionsNames.JavascriptLibraries, orderWeight: 0 } },
-      );
-      const technology = Object.values(table).flat()[0];
-      if (!technology?.exceedsRelease) notHighlighted.push(name);
-    });
-
-    expect(notHighlighted).toEqual([]);
   });
 });

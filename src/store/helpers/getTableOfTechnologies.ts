@@ -105,8 +105,8 @@ export const getTableOfTechnologies = (
 } => {
   const resultObj: ITechnologiesTableData = {};
   const notFoundTechnologiesSet = new Set<string>();
-  // The release-date check doesn't depend on the knowledge table: a tool
-  // missing from it is still checked against the release dates sheet.
+  // The release-date check doesn't depend on the sections: a tool without one
+  // is still checked against the release dates.
   const notFoundReleaseMismatches = new Map<string, ITechnology>();
 
   projects.forEach((project) => {

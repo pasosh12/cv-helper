@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseReleaseDateCell, parseReleaseDatesCsv } from "./parseReleaseDatesCsv";
+import { parseReleaseDateCell, parseTechnologiesCsv } from "./parseTechnologiesCsv";
 
 describe("parseReleaseDateCell", () => {
   it.each([
@@ -22,14 +22,20 @@ describe("parseReleaseDateCell", () => {
   );
 });
 
-describe("parseReleaseDatesCsv", () => {
-  it("reads every dated cell, including quoted ones", () => {
+describe("parseTechnologiesCsv", () => {
+  it("reads the columns as sections, with and without release dates", () => {
     const csv =
-      'AI tools,Backend\r\nClaude (2023-03),"Express, Node (2010-11)"\nREST,NestJS (2017-05)\n';
-    expect(parseReleaseDatesCsv(csv)).toEqual({
-      Claude: "2023-03",
-      "Express, Node": "2010-11",
-      NestJS: "2017-05",
+      'AI tools,Backend\r\nClaude (2023-03),"Express, Node (2010-11)"\nREST,NestJS (2017-05)\n,GraphQL\n';
+    expect(parseTechnologiesCsv(csv)).toEqual({
+      sections: {
+        "AI tools": ["Claude", "REST"],
+        Backend: ["Express, Node", "NestJS", "GraphQL"],
+      },
+      releaseDates: {
+        Claude: "2023-03",
+        "Express, Node": "2010-11",
+        NestJS: "2017-05",
+      },
     });
   });
 });

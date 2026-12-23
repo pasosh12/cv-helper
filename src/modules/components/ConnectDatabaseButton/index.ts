@@ -1,1 +1,0 @@
-export { ConnectDatabaseButton } from "./ConnectDatabaseButton";

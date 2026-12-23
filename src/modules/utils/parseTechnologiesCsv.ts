@@ -54,16 +54,31 @@ export const parseReleaseDateCell = (cell: string): [string, string] | undefined
 };
 
 /**
- * Parses the published "Release dates" sheet (CSV): every cell in the form
- * "Tool (YYYY-MM)" becomes an entry; headers and tools without a date are skipped.
+ * Parses the published technologies sheet (CSV): the first row holds the
+ * section names, the cells below are their tools - "Tool (YYYY-MM)", or just
+ * "Tool" when it has no release date.
  */
-export const parseReleaseDatesCsv = (csv: string): Record<string, string> => {
-  const result: Record<string, string> = {};
-  parseCsv(csv).forEach((row) =>
-    row.forEach((cell) => {
-      const entry = parseReleaseDateCell(cell);
-      if (entry) result[entry[0]] = entry[1];
-    }),
-  );
-  return result;
+export const parseTechnologiesCsv = (
+  csv: string,
+): { sections: Record<string, string[]>; releaseDates: Record<string, string> } => {
+  const [header, ...rows] = parseCsv(csv.replace(/^\uFEFF/, ""));
+  const sections: Record<string, string[]> = {};
+  const releaseDates: Record<string, string> = {};
+
+  header.forEach((title, column) => {
+    const section = title.trim();
+    if (!section) return;
+
+    const tools = (sections[section] ??= []);
+    rows.forEach((row) => {
+      const cell = row[column]?.trim();
+      if (!cell) return;
+
+      const dated = parseReleaseDateCell(cell);
+      tools.push(dated ? dated[0] : cell);
+      if (dated) releaseDates[dated[0]] = dated[1];
+    });
+  });
+
+  return { sections, releaseDates };
 };

@@ -1,3 +1,4 @@
+import { TECHNOLOGIES_SHEET_LINK } from "@/modules/constants/technologiesSheet";
 import { observer } from "mobx-react-lite";
 import { useStore } from "@/hooks";
 import { Flex, Typography, message, Modal } from "antd";
@@ -68,8 +69,6 @@ const SUMMARY_OUTCOME_LABELS: Record<SummarySectionOutcome["outcome"], string> =
   inserted: "added",
   removed: "removed",
 };
-
-const tableOfTechnologiesLink = import.meta.env.VITE_TABLE_LINK ?? "";
 
 export const SummarizingField = observer(() => {
   const {
@@ -228,7 +227,7 @@ export const SummarizingField = observer(() => {
         >
           Table has not found technologies! Please add them to the{" "}
           <a
-            href={tableOfTechnologiesLink}
+            href={TECHNOLOGIES_SHEET_LINK}
             target="_blank"
             style={{ color: "#fff", textDecoration: "underline" }}
           >

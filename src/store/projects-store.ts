@@ -12,15 +12,15 @@ import { getCurrentMonth } from "@/modules/utils/getCurrentMonth";
 import { normalizeDates } from "@/modules/utils/normalizeDates";
 import { getSummary, getTableOfTechnologies, getTechnologiesMap } from "./helpers";
 import { CvSyncStatus } from "@/services/google-docs";
-import { parseReleaseDatesCsv } from "@/modules/utils/parseReleaseDatesCsv";
+import { parseTechnologiesCsv } from "@/modules/utils/parseTechnologiesCsv";
 import { setReleaseDates } from "@/modules/utils/releaseDateLimit";
 import { splitStringByCommaWithoutCommasInBraces } from "@/modules/components/DocumentInput/utils/helpers/splitStringByCommaWithoutCommasInBraces";
 
 const currentMonth = getCurrentMonth();
 
-// Public "Release dates" sheet (Publish to web > CSV) - anyone can add a tool
-// and its date there. VITE_RELEASE_DATES_SHEET_CSV can point elsewhere.
-const RELEASE_DATES_SHEET_CSV =
+// Public technologies sheet (Publish to web > CSV) - anyone can add a tool
+// and its release date there. VITE_RELEASE_DATES_SHEET_CSV can point elsewhere.
+const TECHNOLOGIES_SHEET_CSV =
   "https://docs.google.com/spreadsheets/d/e/2PACX-1vSyOiFuluny48wsrkkUSyYhEDpAoP_Jm9Zwj-VbA1lU19J1dGlwbbiP-t_s9XJGeQ/pub?gid=1024724385&single=true&output=csv";
 
 export class ProjectsStore implements IProjectsStore {
@@ -44,9 +44,8 @@ export class ProjectsStore implements IProjectsStore {
   hasCollisions: boolean = false;
   duplicatedValues: string[] = [];
   notFoundTechnologies: string[] = [];
-  /** Tools missing from the knowledge table but listed in projects that ended before their release. */
+  /** Tools missing from the technologies sheet but listed in projects that ended before their release. */
   notFoundReleaseMismatches: ITechnology[] = [];
-  tableLink: string = "";
   fileName: string = "";
   sourceDocId: string | null = null;
   isNativeGoogleDoc: boolean = false;
@@ -61,32 +60,6 @@ export class ProjectsStore implements IProjectsStore {
     makeAutoObservable(this);
     this.fetchTableData();
   }
-
-  /**
-   * Loads the public "Release dates" sheet (published as CSV) and recomputes
-   * the table with it - the sheet fully replaces the bundled dates. If it
-   * fails, the dates in use stay as they are.
-   */
-  fetchReleaseDates = async () => {
-    const url = import.meta.env.VITE_RELEASE_DATES_SHEET_CSV || RELEASE_DATES_SHEET_CSV;
-
-    try {
-      // Cache-buster, so a just-edited sheet isn't served from the browser cache.
-      const separator = url.includes("?") ? "&" : "?";
-      const response = await fetch(`${url}${separator}_=${Date.now()}`, { cache: "no-store" });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const dates = parseReleaseDatesCsv(await response.text());
-      // An empty result means the sheet came back broken, not that it's empty.
-      if (Object.keys(dates).length === 0) throw new Error("No dated tools in the sheet");
-
-      runInAction(() => {
-        setReleaseDates(dates);
-        this.updateTable();
-      });
-    } catch (error) {
-      console.error("Failed to fetch release dates, using the bundled ones:", error);
-    }
-  };
 
   private updateProjects = () => {
     this.projects = normalizeDates(this.projects);
@@ -232,27 +205,26 @@ export class ProjectsStore implements IProjectsStore {
     });
   };
 
-  setTableLink = (link?: string) => {
-    runInAction(() => {
-      this.tableLink = link || import.meta.env.VITE_GOOGLE_SHEET_DEPLOY;
-    });
-  };
-
-  fetchTableData = async (tableLink?: string) => {
-    const url = tableLink || import.meta.env.VITE_GOOGLE_SHEET_DEPLOY || "";
+  /**
+   * Loads the public technologies sheet (published as CSV): its columns are the
+   * sections, its "Tool (YYYY-MM)" cells the tools with their release dates.
+   * If it fails, the sections and dates in use stay as they are.
+   */
+  fetchTableData = async () => {
+    const url = import.meta.env.VITE_RELEASE_DATES_SHEET_CSV || TECHNOLOGIES_SHEET_CSV;
 
     try {
-      // The release dates don't depend on the knowledge table - load them
-      // alongside it, even if it fails.
-      const [response] = await Promise.all([fetch(url), this.fetchReleaseDates()]);
-      if (!response.ok) {
-        throw new Error("Network response was not ok");
-      }
-      const { data } = await response.json();
+      // Cache-buster, so a just-edited sheet isn't served from the browser cache.
+      const separator = url.includes("?") ? "&" : "?";
+      const response = await fetch(`${url}${separator}_=${Date.now()}`, { cache: "no-store" });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const { sections, releaseDates } = parseTechnologiesCsv(await response.text());
+      // An empty result means the sheet came back broken, not that it's empty.
+      if (Object.keys(releaseDates).length === 0) throw new Error("No dated tools in the sheet");
 
-      // Обновляем состояние внутри runInAction для MobX
       runInAction(() => {
-        this.technologiesMap = getTechnologiesMap(data);
+        setReleaseDates(releaseDates);
+        this.technologiesMap = getTechnologiesMap(sections);
         this.updateProjectsSummaryAndTable();
       });
     } catch (error) {

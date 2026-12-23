@@ -21,9 +21,11 @@ describe("exceedsAllowedYears", () => {
 });
 
 describe("setReleaseDates", () => {
-  it("makes the sheet the only source: removed tools lose their bundled date", async () => {
+  it("makes the sheet the only source: removed tools lose their date", async () => {
     const { getReleaseDate, setReleaseDates } = await import("./releaseDateLimit");
-    expect(getReleaseDate("React")).toBeDefined(); // bundled
+    expect(getReleaseDate("React")).toBeUndefined(); // not loaded yet
+    setReleaseDates({ React: "2013-05" });
+    expect(getReleaseDate("React")).toBe("2013-05");
     setReleaseDates({ C: "2020-01" });
     expect(getReleaseDate("c")).toBe("2020-01");
     expect(getReleaseDate("React")).toBeUndefined();
