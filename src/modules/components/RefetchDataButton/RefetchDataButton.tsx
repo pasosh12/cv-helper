@@ -1,5 +1,5 @@
 import { useStore } from "@/hooks";
-import { Button } from "antd";
+import { Button, message } from "antd";
 import { observer } from "mobx-react-lite";
 import { useState } from "react";
 
@@ -13,8 +13,13 @@ export const RefetchDataButton = observer(() => {
     <Button
       onClick={async () => {
         setLoading(true);
-        await fetchTableData();
-        setLoading(false);
+        try {
+          await fetchTableData();
+        } catch {
+          message.error("Failed to refetch the database. Please try again.");
+        } finally {
+          setLoading(false);
+        }
       }}
       disabled={isLoading}
     >
